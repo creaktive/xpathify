@@ -21,7 +21,7 @@ Tests load `xpathify.py` by path and call `main([...])` on temp files; they use 
 
 1. `fetch` reads file/URL/stdin, unpacks gzip, refuses binary, sniffs charset.
 2. `TreeBuilder` (on `html.parser`) builds an `El` tree with browser-like fixes: implied end tags (`P_CLOSERS`/`IMPLIED`), end tags that stop at `SCOPE`/`TABLE_SCOPE` boundaries, and `parse` wraps fragments in `html/head/body`.
-3. `Doc` assigns each element a positional `step`, counts anchor values (`ANCHOR_ATTRS`, skipping `generated()` names), and `_templates` marks sibling ids sharing a prefix (`story_*`).
+3. `Doc` assigns each element a positional `step`, counts anchor values (`ANCHOR_ATTRS`; `anchor()` later skips `generated()` names unless they are the templated id), and `_templates` marks sibling ids sharing a prefix (`story_*`).
 4. `rows` walks the tree yielding `(path, value)`: attributes (filtered by `KEEP_ATTRS`, `TRACKING`, `data:`/flag rules), text nodes, and `script_json` + `flatten` for embedded JSON (`" ::"` separates the element path from the JSON path).
 5. `collapse` groups rows by `pattern(path)`, then picks the record axis (the varying site with most distinct values) and keeps sites to its right concrete, so fields stay apart. It also builds `--records` data via `valid_xpath` and `local_field`.
 
@@ -32,4 +32,5 @@ Any code that prints or greps paths must go through `concrete()` or `pattern()`,
 ## Validating changes
 
 Judge parser/collapse changes on real saved pages, not only synthetic tests: compare row counts before and after, and check that concrete paths and `--records` selectors match in lxml (install lxml in a throwaway venv; it is not a project dependency).
-Known lxml disagreements are not bugs: `picture/source/img` nesting, `<table>` moved out of `<a>`, and missing `tbody` in our paths.
+Known lxml disagreements are not bugs: `picture/source/img` nesting and `<table>` moved out of `<a>`.
+Browser devtools paths may have an extra `tbody`; lxml agrees with ours, so an lxml miss on a table path is a real bug.
