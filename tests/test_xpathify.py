@@ -83,6 +83,23 @@ class T(unittest.TestCase):
         self.assertIn("@data-header\th", out)
         self.assertIn("@data-post-id\t42", out)
 
+    HN = "<table>" + "".join(
+        '<tr><td><a href="/u/%s">%s</a> | <a href="/i/%d">%d comments</a></td></tr>' % (u, u, i, i)
+        for i, u in enumerate(["ann", "bob", "cy"], 1)) + "</table>"
+
+    def test_fields_not_merged_under_record_star(self):
+        out = run(self.HN)
+        self.assertIn("/table/tr[*]/td/a[1]\t[3×] ann | bob | cy", out)
+        self.assertIn("td/a[2]\t[3×] 1 comments | 2 comments | 3 comments", out)
+
+    def test_records_mode(self):
+        out = run(self.HN, "--records")
+        self.assertIn("/table/tr\t[3×]\n", out)
+        self.assertIn("  ./td/a[1]\tann | bob | cy\n", out)
+        self.assertIn("  ./td/a[2]/@href\t/i/1 | /i/2 | /i/3\n", out)
+        items = "".join('<li id="story_%s"><a>%s</a></li>' % (i, i) for i in ("ab1", "cd2", "ef3"))
+        self.assertIn("//li[starts-with(@id,'story_')]\t[3×]", run("<ol>%s</ol>" % items, "--records"))
+
 
 if __name__ == "__main__":
     unittest.main()

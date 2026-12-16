@@ -21,8 +21,8 @@ Each line is a path, a tab, then a value. By default:
 
 - **Paths are shrunk** to the nearest unique anchor (`id`, `data-testid`, `name`, `property`, `itemprop`, then `class`), for example `//input[@name='q']/@value`. Machine-made names (Wikipedia's `mwBQM` ids, CSS-in-JS classes like `sc-…` or `bMdVsj`, hashed CSS-module classes like `Button_root__a3f9k`) are never used as anchors. Use `--full` for full positional paths, and `--strict` to keep `class` out of anchors because class names are brittle.
 - **Repeats are collapsed.** Rows that differ only by position or by digits inside quoted anchors become a pattern with a count and up to three samples. Sibling ids that share a prefix (`story_e4plbx`, `story_jtfdpl`) become `story_*`:
-  `//tr[@id='*']/td[*]/span/a  [30×] First title | Second | Third | …`
-  The `[*]` and `'*'` parts mark the record structure; they are not valid XPath. To get the concrete paths, run again with `--no-collapse --grep '<sample text>'`.
+  `//tr[@id='*']/td[3]/span/a  [30×] First title | Second | Third | …`
+  Only the record axis (the part that varies most) is starred; positions inside the record stay concrete, so different fields (`a[1]` author, `a[2]` comments) get their own rows. The `[*]` and `'*'` parts are not valid XPath; `--records` turns them into real XPath. To get the concrete paths, run again with `--no-collapse --grep '<sample text>'`.
 - **Attributes get their own rows** (`.../@href`, `@src`, `@alt`, `@title`, `@value`, `@content`, `@action`, `@datetime`, `data-*`, and so on). URLs are made absolute when the input is a URL or `--base` is given. `srcset`, `<picture><source>` size variants (the `<img>` row keeps the URL), `data:` URIs, `data-*` flags set to `true`/`false`, and analytics, ad and consent hooks (`data-tracking-*`, `data-metrics-ga4`, `data-gps-track`, `data-ad-*`, `data-optanon*`, Wikipedia's `data-mw`) are dropped. Stylesheet/icon/preload `<link>`s and `<script>` attributes are dropped too unless `--head-assets` is given; canonical, alternate and next/prev links always stay.
 - **Embedded JSON is flattened.** This covers `ld+json`, `application/json`, `__NEXT_DATA__` and `window.__X__ = {...}` / `fooState = {...}` assignments, for example `/html/head/script ::$.offers.price  9.99` or `//script[@id='__NEXT_DATA__'] ::$.props.pageProps.title  Hi`. Check these rows first: they are often cleaner than the markup.
 - **Mixed content** uses `text()` / `text()[n]`, numbered the way XPath counts text nodes. Whitespace- and punctuation-only text, comments, `style`, `svg`, `noscript`, `template` and `iframe` are dropped.
@@ -33,8 +33,14 @@ Each line is a path, a tab, then a value. By default:
 1. Get the HTML and run the script with its defaults. Try the URL directly first. If the output is nearly empty, is a login or "Just a moment..." page, or lacks the content you can see in a browser, get the rendered DOM instead (see below). A summary line on stderr gives the size (`xpathify: 1522 KB -> 495 rows, 251 repeated groups, 0 JSON blocks`; `-q` hides it). If a page has more than a few hundred rows, filter with `--grep REGEX` (it matches the path or the value, case-insensitive) instead of reading everything.
 2. Find the records by their `[N×]` patterns, and look for embedded JSON before parsing markup.
 3. To find which parts of a template change, run it on two pages: diff mode prints only rows whose values differ, as `path<TAB>v1<TAB>v2` (`∅` means missing). The changing rows are the data fields.
-4. Turn a path into scraper code. Drop the `[*]` to iterate, for example `//tr[@id][td/span/a]` or `doc.xpath("//tr[starts-with(@id,'')]")`, and check it on the real page.
-5. `--json` gives JSON Lines (`path`, `value`, `count`) for `jq` or scripts.
+4. Run with `--records` to get scraper-ready XPath: one record selector per repeated group, then field paths relative to it.
+   ```
+   //li[starts-with(@id,'story_')]	[25×]
+     ./div/div[2]/h2/a	Even old CPUs are fast… | …
+     ./div/div[2]/h2/a/@href	https://xpil.eu/… | …
+   ```
+   Loop over the record selector and evaluate each field path on every record. A record selector can also match rows that lack some fields (`[29×]` of 90 `tr`s), so skip records where a required field is empty.
+5. `--json` gives JSON Lines (`path`, `value`, `count`; with `--records`: `record`, `count`, `fields`) for `jq` or scripts.
 
 ## Rendered pages
 

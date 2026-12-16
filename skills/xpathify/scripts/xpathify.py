@@ -349,17 +349,75 @@ def pattern(path):
     return QUOTED.sub(lambda m: m.group(1) + re.sub(r"\d+", "*", m.group(2)) + m.group(1), path)
 
 
+SITE = re.compile(r"\[\d+\]|(['\"]).*?\1")  # positions and quoted values: where paths vary
+
+
+def tokens(path):
+    """Split a path into literal text (even indexes) and SITE tokens (odd)."""
+    parts, last = [], 0
+    for m in SITE.finditer(path):
+        parts += [path[last:m.start()], m.group(0)]
+        last = m.end()
+    return parts + [path[last:]]
+
+
+STAR_ATTR = re.compile(r"\[@([\w:.-]+)=(['\"])([^'\"*]*)\*[^'\"]*\2\]")
+
+
+def valid_xpath(pat):
+    """Turn a record pattern into real XPath: [*] selects all, 'pre*' becomes starts-with."""
+    pat = pat.replace("[*]", "")
+    return STAR_ATTR.sub(lambda m: "[starts-with(@%s,'%s')]" % (m.group(1), m.group(3))
+                         if m.group(3) else "[@%s]" % m.group(1), pat)
+
+
 def collapse(rs, samples=3):
+    """Yield (path, shown, count, record). Only the record axis becomes [*]: the
+    site that varies most in a group. Sites to its right are fields (HN's author
+    a[1] vs comments a[2]) and stay concrete, so each field is its own row.
+    record is (record_xpath, relative_field_path, n_records) or None."""
     groups = OrderedDict()
     for p, v in rs:
         groups.setdefault(pattern(p), []).append((p, v))
-    for pat, items in groups.items():
+    for items in groups.values():
         if len(items) == 1:
-            yield concrete(items[0][0]), items[0][1], 1
+            yield concrete(items[0][0]), items[0][1], 1, None
             continue
-        vals = list(OrderedDict.fromkeys(v for _, v in items))
-        shown = " | ".join(vals[:samples]) + (" | …" if len(vals) > samples else "")
-        yield pat, shown, len(items)
+        toks = [tokens(p) for p, _ in items]
+        nsites = len(toks[0]) // 2
+        distinct = [len({concrete(t[2 * j + 1]) for t in toks}) for j in range(nsites)]
+        varying = [j for j in range(nsites) if distinct[j] > 1]
+        if not varying:  # same path repeated (e.g. diff-merged rows)
+            r = None
+        else:
+            r = max(varying, key=lambda j: (distinct[j], -j))
+        subs = OrderedDict()
+        for (p, v), t in zip(items, toks):
+            key = []
+            for i, x in enumerate(t):
+                j = i // 2
+                if i % 2 and r is not None and j <= r and distinct[j] > 1:
+                    x = pattern(x)
+                elif i % 2:
+                    x = concrete(x)
+                key.append(x)
+            subs.setdefault(tuple(key), []).append((p, v, t))
+        for key, sub in subs.items():
+            if len(sub) == 1:
+                yield concrete(sub[0][0]), sub[0][1], 1, None
+                continue
+            vals = list(OrderedDict.fromkeys(v for _, v, _ in sub))
+            shown = " | ".join(vals[:samples]) + (" | …" if len(vals) > samples else "")
+            rec = None
+            tail = key[2 * r + 2] if r is not None else ""
+            if r is not None and " ::" not in "".join(key[:2 * r + 3]) and \
+                    not key[2 * r].endswith("text()"):
+                cut = tail.find("/")
+                cut = len(tail) if cut < 0 else cut
+                n = len({concrete(t[2 * r + 1]) + "".join(t[:2 * r + 1]) for _, _, t in sub})
+                rec = (valid_xpath("".join(key[:2 * r + 2]) + tail[:cut]),
+                       "." + tail[cut:] + "".join(key[2 * r + 3:]), n)
+            yield "".join(key), shown, len(sub), rec
 
 
 def fetch(src, encoding=None):
@@ -393,6 +451,23 @@ def trunc(v, n):
     return v if n <= 0 or len(v) <= n else v[: n - 1] + "…"
 
 
+def print_records(triples, a, out):
+    recs = OrderedDict()
+    for p, v, n, rec in triples:
+        if rec:
+            recs.setdefault(rec[0], []).append((rec[1], v, rec[2]))
+    for xp, fields in recs.items():
+        n = max(f[2] for f in fields)
+        if a.json:
+            out.write(json.dumps({"record": xp, "count": n, "fields": [
+                {"path": f, "value": v} for f, v, _ in fields]}, ensure_ascii=False) + "\n")
+            continue
+        out.write("%s\t[%d×]\n" % (xp, n))
+        for f, v, _ in fields:
+            out.write("  %s\t%s\n" % (f, trunc(v, a.max_len)))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("inputs", nargs="+", metavar="FILE|URL|-")
@@ -407,6 +482,8 @@ def main(argv=None):
     ap.add_argument("--max-len", type=int, default=160, help="truncate values (0 = never; default 160)")
     ap.add_argument("--base", help="base URL for resolving relative links")
     ap.add_argument("--encoding", help="input encoding (default: sniffed, else utf-8)")
+    ap.add_argument("--records", action="store_true",
+                    help="only repeated records: a valid XPath per record type, then field paths relative to it")
     ap.add_argument("-q", "--quiet", action="store_true", help="no summary line on stderr")
     ap.add_argument("--json", action="store_true", help="JSON Lines output")
     a = ap.parse_args(argv)
@@ -448,10 +525,12 @@ def main(argv=None):
     rs = doc_rows(a.inputs[0])
     if grep:
         rs = [(p, v) for p, v in rs if grep.search(concrete(p)) or grep.search(v)]
-    triples = ((p, v, 1) for p, v in rs) if a.no_collapse else collapse(rs)
+    triples = ((p, v, 1, None) for p, v in rs) if a.no_collapse else collapse(rs)
+    if a.records:
+        return print_records(triples, a, out)
     nrows = groups = 0
     blocks = set()
-    for p, v, n in triples:
+    for p, v, n, _ in triples:
         nrows += 1
         groups += n > 1
         if " ::" in p:
