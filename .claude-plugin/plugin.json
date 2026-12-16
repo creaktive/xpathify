@@ -1,0 +1,8 @@
+{
+  "name": "xpathify",
+  "description": "Flatten HTML into XPath-and-value lines to find selectors and data before writing a scraper.",
+  "version": "1.0.0",
+  "author": { "name": "Stanislaw Pusep" },
+  "repository": "https://github.com/creaktive/xpathify",
+  "license": "MIT"
+}

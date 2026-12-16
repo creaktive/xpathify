@@ -1,0 +1,88 @@
+import gzip
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "xpathify", os.path.join(HERE, "..", "skills", "xpathify", "scripts", "xpathify.py"))
+xp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(xp)
+
+
+def run(html, *args, gz=False):
+    with tempfile.NamedTemporaryFile("wb", suffix=".html", delete=False) as f:
+        f.write(gzip.compress(html.encode()) if gz else html.encode())
+    out = io.StringIO()
+    try:
+        with redirect_stdout(out):
+            xp.main([f.name, *args])
+    finally:
+        os.unlink(f.name)
+    return out.getvalue()
+
+
+class T(unittest.TestCase):
+    def test_gzip_input(self):
+        self.assertIn("/html/body/p\thello", run("<html><body><p>hello</p></body></html>", gz=True))
+
+    def test_binary_input_rejected(self):
+        with tempfile.NamedTemporaryFile("wb", delete=False) as f:
+            f.write(b"\x00\x01binary")
+        with self.assertRaises(SystemExit):
+            xp.main([f.name])
+        os.unlink(f.name)
+
+    def test_non_numeric_record_ids_collapse(self):
+        items = "".join('<li id="story_%s"><a href="/s/%s">T %s</a></li>' % (i, i, i)
+                        for i in ("e4plbx", "jtfdpl", "r92lhn"))
+        out = run("<ol>%s</ol>" % items)
+        self.assertIn("//li[@id='story_*']/a\t[3×] T e4plbx | T jtfdpl | T r92lhn", out)
+        # concrete paths stay concrete
+        self.assertIn("//li[@id='story_jtfdpl']/a\tT jtfdpl", run("<ol>%s</ol>" % items, "--no-collapse"))
+
+    def test_distinct_meta_names_not_merged(self):
+        out = run('<head><meta name="description" content="d"><meta name="author" content="a">'
+                  '<meta name="robots" content="r"></head>')
+        self.assertIn("//meta[@name='author']/@content\ta", out)
+
+    def test_generated_names_not_anchors(self):
+        out = run('<div><p id="mwBQM">x</p><ul class="sc-a1b2c3 bMdVsj"><li>y</li></ul>'
+                  '<b class="Button_root__a3f9k">z</b><i class="headline">w</i></div>')
+        self.assertNotIn("mwBQM", out)
+        self.assertNotIn("bMdVsj", out)
+        self.assertNotIn("a3f9k", out)
+        self.assertIn("//i[@class='headline']\tw", out)
+
+    def test_asset_noise_dropped(self):
+        html = ('<head><link rel="stylesheet" href="a.css"><link rel="canonical" href="/c">'
+                '<script src="app.js"></script></head><body><img src="data:image/png;base64,xx" alt="pic"></body>')
+        out = run(html)
+        self.assertNotIn("a.css", out)
+        self.assertNotIn("app.js", out)
+        self.assertNotIn("data:", out)
+        self.assertIn("/c", out)
+        self.assertIn("pic", out)
+        self.assertIn("a.css", run(html, "--head-assets"))
+
+    def test_picture_sources_dropped(self):
+        out = run('<picture><source srcset="a-2x.webp 2x" type="image/webp"><img src="a.jpg" alt="A"></picture>'
+                  '<video><source src="v.mp4"></video>')
+        self.assertNotIn("a-2x", out)
+        self.assertIn("a.jpg", out)
+        self.assertIn("v.mp4", out)
+
+    def test_tracking_and_flag_attrs_dropped(self):
+        out = run('<a href="/x" data-metrics-ga4=\'{"a":1}\' data-gps-track="t()" data-tracking-category="c"'
+                  ' data-view-component="true" data-ad-slot="s" data-mw="{}" data-header="h" data-post-id="42">x</a>')
+        for gone in ("ga4", "gps", "tracking", "view-component", "ad-slot", "data-mw"):
+            self.assertNotIn(gone, out)
+        self.assertIn("@data-header\th", out)
+        self.assertIn("@data-post-id\t42", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,11 @@
+{
+  "name": "xpathify",
+  "owner": { "name": "Stanislaw Pusep" },
+  "plugins": [
+    {
+      "name": "xpathify",
+      "source": "./",
+      "description": "Flatten HTML into XPath-and-value lines to find selectors and data before writing a scraper."
+    }
+  ]
+}
