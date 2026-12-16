@@ -110,6 +110,27 @@ class T(unittest.TestCase):
         self.assertIn("  .//a[@class='who']\tann | bob | cy\n", out)
         self.assertIn("  .//span[@class='rank']\t11. | 12. | 13.\n", out)
 
+    def test_fragment_wrapped_like_browsers(self):
+        out = run("<title>T</title><b>Warning</b>: oops<br><b>Fatal</b>")
+        self.assertIn("/html/head/title\tT", out)
+        self.assertIn("/html/body/b[*]\t[2×] Warning | Fatal", out)
+
+    def test_end_tag_does_not_escape_table_cell(self):
+        out = run('<div class="shade"><table><tr><td></div>inside</td></tr></table>after</div>')
+        self.assertIn("//div[@class='shade']/text()\tafter", out)
+
+    def test_center_closes_p(self):
+        out = run('<div id="d"><p>a<center><img src="x.png"></center></div>')
+        self.assertIn("//div[@id='d']/center/img/@src\tx.png", out)
+
+    def test_big_minified_script_is_fast(self):
+        import time
+        js = "var " + ";".join("a%sState%d=1" % ("x" * 300, i) for i in range(400)) + ";window.__S__={\"k\":\"v\"};"
+        t = time.time()
+        out = run("<script>%s</script>" % js)
+        self.assertLess(time.time() - t, 2)
+        self.assertIn("::__S__$.k\tv", out)
+
 
 if __name__ == "__main__":
     unittest.main()

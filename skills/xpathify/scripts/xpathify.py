@@ -56,11 +56,15 @@ def generated(v):
 P_CLOSERS = {"address", "article", "aside", "blockquote", "details", "div",
              "dl", "fieldset", "figure", "footer", "form", "h1", "h2", "h3",
              "h4", "h5", "h6", "header", "hr", "main", "menu", "nav", "ol",
-             "p", "pre", "section", "table", "ul"}
+             "p", "pre", "section", "table", "ul", "center", "dialog", "dir",
+             "figcaption", "hgroup", "search", "summary", "listing"}
 P_RULE = ({"p"}, {"button", "td", "th", "li", "div", "body", "html",
                   "blockquote", "section", "article", "dd", "dt", "form",
                   "table", "main", "nav", "header", "footer", "aside"})
 _TBL = {"thead", "tbody", "tfoot", "tr", "td", "th"}
+HEAD_TAGS = {"title", "meta", "link", "base", "style", "script"}
+SCOPE = {"table", "td", "th", "caption", "object", "applet", "marquee", "template", "html"}
+TABLE_SCOPE = {"table", "template", "html"}
 IMPLIED = {
     "li": ({"li"}, {"ul", "ol", "menu"}),
     "dt": ({"dt", "dd"}, {"dl"}),
@@ -121,9 +125,14 @@ class TreeBuilder(HTMLParser):
             self.stack.pop()
 
     def handle_endtag(self, tag):
+        # As browsers do: a stray </div> inside a table cell must not close a div outside the table.
+        bounds = TABLE_SCOPE if tag in _TBL or tag in ("table", "caption") else SCOPE
         for i in range(len(self.stack) - 1, 0, -1):
-            if self.stack[i].tag == tag:
+            t = self.stack[i].tag
+            if t == tag:
                 del self.stack[i:]
+                return
+            if t in bounds:
                 return
 
     def handle_comment(self, data):
@@ -141,7 +150,26 @@ def parse(text):
     tb = TreeBuilder()
     tb.feed(text)
     tb.close()
-    return tb.root
+    root = tb.root
+    if not any(isinstance(k, El) and k.tag == "html" for k in root.kids):
+        # Fragment or error page: wrap it in html/head/body as browsers do,
+        # so paths start /html/body/... and match devtools.
+        html = El("html", {}, root)
+        head, body = El("head", {}, html), El("body", {}, html)
+        html.kids = [head, body]
+        lead = True
+        for k in root.kids:
+            if lead and isinstance(k, El) and k.tag in HEAD_TAGS:
+                dest = head
+            elif lead and isinstance(k, str) and not k.strip():
+                continue
+            else:
+                lead, dest = False, body
+            dest.kids.append(k)
+            if isinstance(k, El):
+                k.parent = dest
+        root.kids = [html]
+    return root
 
 
 def iter_elements(node):
@@ -246,7 +274,9 @@ class Doc:
         return el._short
 
 
-JS_STATE = re.compile(r"(?:window\.)?(__[A-Za-z0-9_]+__|[A-Za-z_$][\w$]*State)\s*=\s*(?=[\[{])")
+# (?<![\w$.]) starts matches only at an identifier start: without it, every
+# position inside long minified names is retried and big scripts take seconds.
+JS_STATE = re.compile(r"(?<![\w$.])(?:window\.)?(__[A-Za-z0-9_]+__|[A-Za-z_$][\w$]*State)\s*=\s*(?=[\[{])")
 
 
 def script_json(el, text):

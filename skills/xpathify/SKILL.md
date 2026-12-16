@@ -47,4 +47,4 @@ Then run xpathify on that file with `--base URL`. Save one site at a time. A log
 
 ## Limits
 
-No `tbody` insertion (devtools paths may have one). lxml puts `<img>` inside a preceding `<source>`. Diff mode is noisy when positions shift. `srcset`, tracking `data-*`, asset `<link>`s and `true`/`false` flags are dropped (`--head-assets` restores links and script attributes).
+No `tbody` insertion (devtools paths may have one); pages with no `<html>` are wrapped in `html/head/body` like browsers do. Where lxml (libxml2) disagrees with browsers, paths follow browsers: lxml puts `<img>` inside a preceding `<source>` and moves a `<table>` out of an enclosing `<a>`. Diff mode is noisy when positions shift. `srcset`, tracking `data-*`, asset `<link>`s and `true`/`false` flags are dropped (`--head-assets` restores links and script attributes).
