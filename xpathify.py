@@ -2,12 +2,13 @@
 """xpathify - flatten HTML into "XPath<TAB>value" lines, for scraping.
 
 Python port (loose) of xpathify from Perl's HTML::Untemplate.
-Standard library only: no lxml, no pip install.
+Standard library only: copy this one file anywhere and run it.
 
-  xpathify.py page.html            # file
-  xpathify.py https://example.com  # URL
-  curl -s URL | xpathify.py -      # stdin
-  xpathify.py a.html b.html        # diff mode: rows that differ between pages
+  xpathify page.html               # file
+  xpathify https://example.com     # URL
+  curl -s URL | xpathify -         # stdin
+  xpathify page.html --records     # record XPath + field paths for a scraper
+  xpathify a.html b.html           # diff mode: rows that differ between pages
 
 Default output: shrunk XPaths, repeated siblings collapsed into [*] patterns,
 useful attributes (@href, @src, ...) as their own rows, and JSON embedded in
@@ -622,8 +623,12 @@ def main(argv=None):
     return 0
 
 
-if __name__ == "__main__":
+def cli():
     try:
         sys.exit(main())
-    except BrokenPipeError:
+    except BrokenPipeError:  # xpathify page.html | head
         sys.exit(0)
+
+
+if __name__ == "__main__":
+    cli()

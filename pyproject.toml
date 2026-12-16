@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xpathify"
+version = "1.0.0"
+description = "Flatten HTML into XPath-and-value lines, to find selectors and data before writing a scraper"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.8"
+authors = [{ name = "Stanislaw Pusep" }]
+
+[project.urls]
+Homepage = "https://github.com/creaktive/xpathify"
+
+[project.scripts]
+xpathify = "xpathify:cli"
+
+[tool.setuptools]
+py-modules = ["xpathify"]

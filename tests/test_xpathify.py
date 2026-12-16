@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location(
-    "xpathify", os.path.join(HERE, "..", "skills", "xpathify", "scripts", "xpathify.py"))
+    "xpathify", os.path.join(HERE, "..", "xpathify.py"))
 xp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(xp)
 
