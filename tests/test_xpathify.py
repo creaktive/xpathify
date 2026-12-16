@@ -131,6 +131,44 @@ class T(unittest.TestCase):
         self.assertLess(time.time() - t, 2)
         self.assertIn("::__S__$.k\tv", out)
 
+    def test_unclosed_a_siblings(self):
+        out = run('<a href="/1">one<a href="/2">two</a>')
+        self.assertIn("/html/body/a[*]/@href\t[2×] /1 | /2", out)
+        self.assertNotIn("a/a", out)
+
+    def test_self_closing_div_stays_open(self):
+        self.assertIn("div[@class='clear']/p\tafter", run('<div class="clear"/><p>after</p>'))
+
+    def test_newline_class_not_anchor(self):
+        for line in run('<div class="card\n big"><p>x</p></div>').splitlines():
+            self.assertIn("\t", line)
+
+    def test_records_with_grep(self):
+        self.assertIn("./td/a[2]", run(self.HN, "--records", "--grep", "comments"))
+
+    def test_records_no_collapse_rejected(self):
+        with self.assertRaises(SystemExit):
+            run("<p>x</p>", "--records", "--no-collapse")
+
+    def test_missing_file_message(self):
+        with self.assertRaises(SystemExit) as c:
+            xp.main(["/nonexistent/x.html"])
+        self.assertIn("xpathify:", str(c.exception.code))
+
+    def test_diff_mode(self):
+        paths = []
+        for v in ("old", "new"):
+            with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
+                f.write("<ul><li>same</li><li>%s</li></ul>" % v)
+            paths.append(f.name)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            xp.main(paths)
+        for p in paths:
+            os.unlink(p)
+        lines = [l for l in out.getvalue().splitlines() if l.strip()]
+        self.assertTrue(lines and all("li[2]" in l for l in lines), lines)
+
 
 if __name__ == "__main__":
     unittest.main()

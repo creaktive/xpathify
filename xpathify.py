@@ -19,6 +19,7 @@ Copyright (c) 2026 Stanislaw Pusep. MIT License.
 import argparse
 import gzip
 import json
+import os
 import re
 import sys
 from collections import Counter, OrderedDict
@@ -79,6 +80,8 @@ IMPLIED = {
     "tbody": (_TBL, {"table"}),
     "tfoot": (_TBL, {"table"}),
 }
+# A new <a> closes an open one only across inline tags, as browsers do; IMPLIED stops at these bounds.
+IMPLIED["a"] = ({"a"}, SCOPE | P_CLOSERS | {"li", "dd", "dt", "p"})
 
 
 class El:
@@ -122,7 +125,8 @@ class TreeBuilder(HTMLParser):
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
-        if tag not in VOID and self.stack[-1].tag == tag:
+        # <div/> stays open in HTML; only SVG/MathML honour the self-closing slash.
+        if tag not in VOID and self.stack[-1].tag == tag and any(e.tag in ("svg", "math") for e in self.stack):
             self.stack.pop()
 
     def handle_endtag(self, tag):
@@ -252,7 +256,7 @@ class Doc:
     def anchor(self, el):
         for a in self.anchor_attrs:
             v = el.attrs.get(a)
-            if v and len(v) <= 80 and self.counts[(el.tag, a, v)] == 1 \
+            if v and len(v) <= 80 and not re.search(r"[\t\r\n]", v) and self.counts[(el.tag, a, v)] == 1 \
                     and (not generated(v) or (el.tmpl and el.tmpl[0] == a)):
                 q = xq(v)
                 if q:
@@ -560,6 +564,8 @@ def main(argv=None):
     ap.add_argument("-q", "--quiet", action="store_true", help="no summary line on stderr")
     ap.add_argument("--json", action="store_true", help="JSON Lines output")
     a = ap.parse_args(argv)
+    if a.records and a.no_collapse:
+        ap.error("--records needs collapsing; drop --no-collapse")
 
     grep = re.compile(a.grep, re.I) if a.grep else None
 
@@ -568,7 +574,10 @@ def main(argv=None):
     sizes, els = [], []
 
     def doc_rows(src):
-        text, base = fetch(src, a.encoding)
+        try:
+            text, base = fetch(src, a.encoding)
+        except OSError as e:
+            sys.exit("xpathify: %s: %s" % (src, e))
         sizes.append(len(text.encode()))
         doc = Doc(parse(text), shrink=not a.full, strict=a.strict)
         rs = rows(doc, a.base or base, not a.no_attrs, not a.no_scripts, a.head_assets, els)
@@ -627,6 +636,7 @@ def cli():
     try:
         sys.exit(main())
     except BrokenPipeError:  # xpathify page.html | head
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # stop the flush at exit from failing
         sys.exit(0)
 
 
