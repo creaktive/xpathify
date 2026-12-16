@@ -164,6 +164,14 @@ def parse(text):
         html.kids = [head, body]
         lead = True
         for k in root.kids:
+            if isinstance(k, El) and k.tag in ("head", "body"):  # explicit head/body: adopt their children
+                dest = head if k.tag == "head" else body
+                lead = lead and k.tag == "head"
+                for c in k.kids:
+                    dest.kids.append(c)
+                    if isinstance(c, El):
+                        c.parent = dest
+                continue
             if lead and isinstance(k, El) and k.tag in HEAD_TAGS:
                 dest = head
             elif lead and isinstance(k, str) and not k.strip():
@@ -576,11 +584,15 @@ def main(argv=None):
     def doc_rows(src):
         try:
             text, base = fetch(src, a.encoding)
-        except OSError as e:
+        except (OSError, EOFError, ValueError) as e:  # also truncated gzip, malformed URL
             sys.exit("xpathify: %s: %s" % (src, e))
         sizes.append(len(text.encode()))
         doc = Doc(parse(text), shrink=not a.full, strict=a.strict)
-        rs = rows(doc, a.base or base, not a.no_attrs, not a.no_scripts, a.head_assets, els)
+        base = a.base or base
+        tag = next((e for e in iter_elements(doc.root) if e.tag == "base" and e.attrs.get("href")), None)
+        if base and tag:  # browsers resolve against <base href> first
+            base = urljoin(base, tag.attrs["href"])
+        rs = rows(doc, base, not a.no_attrs, not a.no_scripts, a.head_assets, els)
         return [(p if keep_marks else concrete(p), v) for p, v in rs]
 
     out = sys.stdout

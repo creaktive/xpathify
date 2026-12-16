@@ -169,6 +169,24 @@ class T(unittest.TestCase):
         lines = [l for l in out.getvalue().splitlines() if l.strip()]
         self.assertTrue(lines and all("li[2]" in l for l in lines), lines)
 
+    def test_base_href(self):
+        out = run('<html><head><base href="http://h/stas/"></head><body><a href="node/14">x</a></body></html>',
+                  "--base", "http://h/stas/node/220")
+        self.assertIn("http://h/stas/node/14", out)
+
+    def test_fragment_with_head_body(self):
+        out = run("<head><title>T</title></head><body><p>x</p></body>")
+        self.assertIn("/html/head/title\tT", out)
+        self.assertIn("/html/body/p\tx", out)
+
+    def test_truncated_gzip_message(self):
+        with tempfile.NamedTemporaryFile("wb", delete=False) as f:
+            f.write(gzip.compress(b"<p>hello</p>" * 100)[:30])
+        with self.assertRaises(SystemExit) as c:
+            xp.main([f.name])
+        os.unlink(f.name)
+        self.assertIn("xpathify:", str(c.exception.code))
+
 
 if __name__ == "__main__":
     unittest.main()
