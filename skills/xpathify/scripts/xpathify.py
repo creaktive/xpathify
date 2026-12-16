@@ -285,8 +285,8 @@ def flatten(data, prefix="$"):
         yield prefix, data if isinstance(data, str) else json.dumps(data)
 
 
-def rows(doc, base=None, attrs=True, scripts=True, head_assets=False):
-    """Yield (path, value) in document order."""
+def rows(doc, base=None, attrs=True, scripts=True, head_assets=False, els=None):
+    """Yield (path, value) in document order; append each row's element to els if given."""
     keep = set(KEEP_ATTRS)
 
     def walk(el):
@@ -308,28 +308,31 @@ def rows(doc, base=None, attrs=True, scripts=True, head_assets=False):
                                             and v not in ("true", "false")) and norm(v):
                     if a in URL_ATTRS and base:
                         v = urljoin(base, v)
-                    yield "%s/@%s" % (p, a), norm(v)
+                    yield "%s/@%s" % (p, a), norm(v), el
         alltext = [k for k in el.kids if isinstance(k, str)]
         texts = [(i, k) for i, k in enumerate(alltext, 1) if WORDY.search(k)]
         if el.tag == "script":
             if scripts:
                 for label, data in script_json(el, "".join(alltext)):
                     for jp, v in flatten(data):
-                        yield "%s%s%s" % (p, " ::" + label if label else " ::", jp), norm(str(v))
+                        yield "%s%s%s" % (p, " ::" + label if label else " ::", jp), norm(str(v)), el
             return
         mixed = any(isinstance(k, El) for k in el.kids)
         for i, t in texts:
             if len(alltext) > 1:
-                yield "%s/text()[%d]" % (p, i), norm(t)
+                yield "%s/text()[%d]" % (p, i), norm(t), el
             else:
-                yield (p + "/text()" if mixed else p), norm(t)
+                yield (p + "/text()" if mixed else p), norm(t), el
         for k in el.kids:
             if isinstance(k, El):
                 yield from walk(k)
 
     for k in doc.root.kids:
         if isinstance(k, El):
-            yield from walk(k)
+            for p, v, el in walk(k):
+                if els is not None:
+                    els.append(el)
+                yield p, v
 
 
 WORDY = re.compile(r"\w")  # skip text that is only separators like "|" or "("
@@ -367,23 +370,60 @@ STAR_ATTR = re.compile(r"\[@([\w:.-]+)=(['\"])([^'\"*]*)\*[^'\"]*\2\]")
 def valid_xpath(pat):
     """Turn a record pattern into real XPath: [*] selects all, 'pre*' becomes starts-with."""
     pat = pat.replace("[*]", "")
-    return STAR_ATTR.sub(lambda m: "[starts-with(@%s,'%s')]" % (m.group(1), m.group(3))
-                         if m.group(3) else "[@%s]" % m.group(1), pat)
+    def attr(m):
+        if m.group(3):
+            return "[starts-with(@%s,'%s')]" % (m.group(1), m.group(3))
+        if m.group(0).endswith("=%s*%s]" % (m.group(2), m.group(2))):
+            return "[number(@{0})=number(@{0})]".format(m.group(1))  # all-digit ids, e.g. HN rows
+        return "[@%s]" % m.group(1)
+    return STAR_ATTR.sub(attr, pat)
 
 
-def collapse(rs, samples=3):
+SUFFIX = re.compile(r"/(?:@[\w:.-]+|text\(\)(?:\[\d+\])?)$")
+
+
+def local_field(rel, sub_els):
+    """Re-anchor a record field on a class unique inside each record:
+    ./div/div[2]/div/a[2] -> .//a[@class='u-author']. None if no class works."""
+    m = SUFFIX.search(rel)
+    suffix = m.group(0) if m else ""
+    steps = [x for x in rel[:len(rel) - len(suffix)].split("/") if x not in (".", "")]
+    chains = []
+    for el in sub_els:
+        chain = [el]
+        for _ in steps:
+            chain.append(chain[-1].parent)
+        chains.append(chain[::-1])  # record, ..., el
+    for d in range(len(steps), 0, -1):  # anchor nearest the field first
+        cls = chains[0][d].attrs.get("class")
+        tag = chains[0][d].tag
+        if not cls or generated(cls) or not xq(cls):
+            continue
+        ok = True
+        for ch in chains:
+            hits = [e for e in iter_elements(ch[0]) if e.tag == tag and e.attrs.get("class") == cls]
+            if hits != [ch[d]] or [e.step for e in ch[d + 1:]] != [e.step for e in chains[0][d + 1:]]:
+                ok = False
+                break
+        if ok:
+            rest = "".join("/" + e.step for e in chains[0][d + 1:])
+            return ".//%s[@class=%s]%s%s" % (tag, xq(cls), rest, suffix)
+    return None
+
+
+def collapse(rs, samples=3, els=None):
     """Yield (path, shown, count, record). Only the record axis becomes [*]: the
     site that varies most in a group. Sites to its right are fields (HN's author
     a[1] vs comments a[2]) and stay concrete, so each field is its own row.
     record is (record_xpath, relative_field_path, n_records) or None."""
     groups = OrderedDict()
-    for p, v in rs:
-        groups.setdefault(pattern(p), []).append((p, v))
+    for i, (p, v) in enumerate(rs):
+        groups.setdefault(pattern(p), []).append((p, v, i))
     for items in groups.values():
         if len(items) == 1:
             yield concrete(items[0][0]), items[0][1], 1, None
             continue
-        toks = [tokens(p) for p, _ in items]
+        toks = [tokens(p) for p, _, _ in items]
         nsites = len(toks[0]) // 2
         distinct = [len({concrete(t[2 * j + 1]) for t in toks}) for j in range(nsites)]
         varying = [j for j in range(nsites) if distinct[j] > 1]
@@ -392,7 +432,7 @@ def collapse(rs, samples=3):
         else:
             r = max(varying, key=lambda j: (distinct[j], -j))
         subs = OrderedDict()
-        for (p, v), t in zip(items, toks):
+        for (p, v, idx), t in zip(items, toks):
             key = []
             for i, x in enumerate(t):
                 j = i // 2
@@ -401,12 +441,12 @@ def collapse(rs, samples=3):
                 elif i % 2:
                     x = concrete(x)
                 key.append(x)
-            subs.setdefault(tuple(key), []).append((p, v, t))
+            subs.setdefault(tuple(key), []).append((p, v, t, idx))
         for key, sub in subs.items():
             if len(sub) == 1:
                 yield concrete(sub[0][0]), sub[0][1], 1, None
                 continue
-            vals = list(OrderedDict.fromkeys(v for _, v, _ in sub))
+            vals = list(OrderedDict.fromkeys(v for _, v, _, _ in sub))
             shown = " | ".join(vals[:samples]) + (" | …" if len(vals) > samples else "")
             rec = None
             tail = key[2 * r + 2] if r is not None else ""
@@ -414,9 +454,11 @@ def collapse(rs, samples=3):
                     not key[2 * r].endswith("text()"):
                 cut = tail.find("/")
                 cut = len(tail) if cut < 0 else cut
-                n = len({concrete(t[2 * r + 1]) + "".join(t[:2 * r + 1]) for _, _, t in sub})
-                rec = (valid_xpath("".join(key[:2 * r + 2]) + tail[:cut]),
-                       "." + tail[cut:] + "".join(key[2 * r + 3:]), n)
+                n = len({concrete(t[2 * r + 1]) + "".join(t[:2 * r + 1]) for _, _, t, _ in sub})
+                field = "." + tail[cut:] + "".join(key[2 * r + 3:])
+                if els is not None:
+                    field = local_field(field, [els[x[3]] for x in sub]) or field
+                rec = (valid_xpath("".join(key[:2 * r + 2]) + tail[:cut]), field, n)
             yield "".join(key), shown, len(sub), rec
 
 
@@ -492,13 +534,13 @@ def main(argv=None):
 
     keep_marks = not a.no_collapse and len(a.inputs) == 1
 
-    sizes = []
+    sizes, els = [], []
 
     def doc_rows(src):
         text, base = fetch(src, a.encoding)
         sizes.append(len(text.encode()))
         doc = Doc(parse(text), shrink=not a.full, strict=a.strict)
-        rs = rows(doc, a.base or base, not a.no_attrs, not a.no_scripts, a.head_assets)
+        rs = rows(doc, a.base or base, not a.no_attrs, not a.no_scripts, a.head_assets, els)
         return [(p if keep_marks else concrete(p), v) for p, v in rs]
 
     out = sys.stdout
@@ -524,8 +566,9 @@ def main(argv=None):
 
     rs = doc_rows(a.inputs[0])
     if grep:
-        rs = [(p, v) for p, v in rs if grep.search(concrete(p)) or grep.search(v)]
-    triples = ((p, v, 1, None) for p, v in rs) if a.no_collapse else collapse(rs)
+        keep = [i for i, (p, v) in enumerate(rs) if grep.search(concrete(p)) or grep.search(v)]
+        rs, els = [rs[i] for i in keep], [els[i] for i in keep]
+    triples = ((p, v, 1, None) for p, v in rs) if a.no_collapse else collapse(rs, els=els if a.records else None)
     if a.records:
         return print_records(triples, a, out)
     nrows = groups = 0

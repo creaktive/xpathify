@@ -100,6 +100,16 @@ class T(unittest.TestCase):
         items = "".join('<li id="story_%s"><a>%s</a></li>' % (i, i) for i in ("ab1", "cd2", "ef3"))
         self.assertIn("//li[starts-with(@id,'story_')]\t[3×]", run("<ol>%s</ol>" % items, "--records"))
 
+    def test_records_fields_anchor_on_record_local_class(self):
+        story = ('<tr id="%d"><td><span class="rank">%d.</span></td><td><div><div>'
+                 '<a class="who" href="/u/%s">%s</a></div></div></td></tr>')
+        html = "<table><tr id='box'><td>x</td></tr>" + "".join(
+            story % (i, i, u, u) for i, u in [(11, "ann"), (12, "bob"), (13, "cy")]) + "</table>"
+        out = run(html, "--records")
+        self.assertIn("//tr[number(@id)=number(@id)]\t[3×]", out)
+        self.assertIn("  .//a[@class='who']\tann | bob | cy\n", out)
+        self.assertIn("  .//span[@class='rank']\t11. | 12. | 13.\n", out)
+
 
 if __name__ == "__main__":
     unittest.main()
