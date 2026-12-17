@@ -1,3 +1,4 @@
+import json
 import gzip
 import importlib.util
 import io
@@ -220,6 +221,28 @@ class T(unittest.TestCase):
         with self.assertRaises(SystemExit) as c:
             run("<div>" * 5000)
         self.assertIn("too deeply nested", str(c.exception.code))
+
+    def test_embedded_json(self):
+        li = '<li><div>t%d</div><div><script type="application/ld+json">{"n": %d}</script></div></li>'
+        html = "<ul>" + "".join(li % (i, i) for i in range(3)) + "</ul>"
+        self.assertIn("::$.n", run(html))
+        recs = [json.loads(l) for l in run(html, "--records", "--json").splitlines()]
+        self.assertEqual([f["path"] for r in recs for f in r["fields"]], ["./div[1]"])
+
+    def test_latin1_label_is_cp1252(self):
+        with tempfile.NamedTemporaryFile("wb", suffix=".html", delete=False) as f:
+            f.write(b"<meta charset=iso-8859-1><p>\x93Queen\x94 \x96 \x1b]0;PWN\x07x</p>")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            xp.main([f.name])
+        os.unlink(f.name)
+        self.assertIn("\u201cQueen\u201d \u2013", out.getvalue())
+        self.assertNotIn("\x1b", out.getvalue())
+        self.assertNotIn("\x07", out.getvalue())
+
+    def test_records_rejects_two_inputs(self):
+        with self.assertRaises(SystemExit):
+            xp.main(["a.html", "b.html", "--records"])
 
 
 if __name__ == "__main__":

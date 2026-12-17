@@ -510,7 +510,7 @@ def collapse(rs, samples=3, els=None):
             shown = " | ".join(vals[:samples]) + (" | …" if len(vals) > samples else "")
             rec = None
             tail = key[2 * r + 2] if r is not None else ""
-            if r is not None and " ::" not in "".join(key[:2 * r + 3]) and \
+            if r is not None and " ::" not in "".join(key) and \
                     not key[2 * r].endswith("text()"):
                 cut = tail.find("/")
                 cut = len(tail) if cut < 0 else cut
@@ -543,10 +543,13 @@ def fetch(src, encoding=None):
     if not encoding:
         m = re.search(rb"""charset=["']?([\w-]+)""", raw[:4096], re.I)
         encoding = m.group(1).decode() if m else "utf-8"
+    if encoding.lower() in ("iso-8859-1", "latin1", "latin-1", "us-ascii", "ascii"):
+        encoding = "cp1252"  # browsers decode these labels as windows-1252
     try:
-        return raw.decode(encoding, errors="replace"), base
+        text = raw.decode(encoding, errors="replace")
     except LookupError:
-        return raw.decode("utf-8", errors="replace"), base
+        text = raw.decode("utf-8", errors="replace")
+    return re.sub("[\x01-\x08\x0b\x0e-\x1f\x7f-\x9f]", "", text), base  # no terminal escapes in output
 
 
 def trunc(v, n):
@@ -591,6 +594,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.records and a.no_collapse:
         ap.error("--records needs collapsing; drop --no-collapse")
+    if a.records and len(a.inputs) > 1:
+        ap.error("--records takes one input; two or more mean diff mode")
 
     grep = re.compile(a.grep, re.I) if a.grep else None
 
