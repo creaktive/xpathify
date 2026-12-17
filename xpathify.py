@@ -555,7 +555,7 @@ def fetch(src, encoding=None):
     return CTRL.sub("", text), base
 
 
-CTRL = re.compile("[\x01-\x08\x0b\x0e-\x1f\x7f-\x9f]")  # no terminal escapes in output
+CTRL = re.compile("[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]")  # no terminal escapes in output
 
 
 def trunc(v, n):

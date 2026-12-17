@@ -258,6 +258,11 @@ class T(unittest.TestCase):
         self.assertNotIn("\x00", out)
         self.assertIn("//li[@id='story_*']/script ::$.n", out)
 
+    def test_late_nul_stripped(self):
+        out = run(b"<p>" + b"x" * 5000 + b"</p><p id=\"a\x00b\">val\x00ue</p>")
+        self.assertNotIn("\x00", out)
+        self.assertIn("value", out)
+
 
 if __name__ == "__main__":
     unittest.main()
