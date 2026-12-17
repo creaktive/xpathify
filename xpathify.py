@@ -45,6 +45,7 @@ GENERATED = re.compile(r"""^(?:
     mw[\w-]{1,6}
   | (?:sc|css|jsx|emotion|svelte|tw)-[\w-]+
   | .*-sc-[\w-]+
+  | .*(?:_R_\w+_|:[rR]\w*:)  # React useId, changes with layout
   | (?=[a-zA-Z]{5,8}$)[a-z]*[A-Z][a-z]{0,2}[A-Z][a-zA-Z]*
   | .*[_-](?=[a-zA-Z0-9]{5,}$)(?=[a-zA-Z]*\d)(?=\d*[a-zA-Z])[a-zA-Z0-9]+
 )$""", re.X)
@@ -116,6 +117,10 @@ class TreeBuilder(HTMLParser):
                 del self.stack[hit:]
 
     def handle_starttag(self, tag, attrs):
+        if tag in ("html", "head", "body") and any(e.tag == tag for e in iter_elements(self.root)):
+            return  # browsers ignore a second html/head/body
+        if self.stack[-1].tag == "head" and tag not in HEAD_TAGS | {"noscript", "template"}:
+            self.stack.pop()  # browsers close <head> at the first body tag
         self._close_implied(tag)
         parent = self.stack[-1]
         el = El(tag, {k: (v or "") for k, v in attrs}, parent)
@@ -130,6 +135,8 @@ class TreeBuilder(HTMLParser):
             self.stack.pop()
 
     def handle_endtag(self, tag):
+        if tag in ("html", "body"):
+            return  # browsers keep body open: content after </body> still lands in it
         # As browsers do: a stray </div> inside a table cell must not close a div outside the table.
         bounds = TABLE_SCOPE if tag in _TBL or tag in ("table", "caption") else SCOPE
         for i in range(len(self.stack) - 1, 0, -1):
@@ -156,32 +163,40 @@ def parse(text):
     tb.feed(text)
     tb.close()
     root = tb.root
-    if not any(isinstance(k, El) and k.tag == "html" for k in root.kids):
-        # Fragment or error page: wrap it in html/head/body as browsers do,
-        # so paths start /html/body/... and match devtools.
-        html = El("html", {}, root)
-        head, body = El("head", {}, html), El("body", {}, html)
-        html.kids = [head, body]
-        lead = True
-        for k in root.kids:
-            if isinstance(k, El) and k.tag in ("head", "body"):  # explicit head/body: adopt their children
-                dest = head if k.tag == "head" else body
-                lead = lead and k.tag == "head"
-                for c in k.kids:
-                    dest.kids.append(c)
-                    if isinstance(c, El):
-                        c.parent = dest
-                continue
-            if lead and isinstance(k, El) and k.tag in HEAD_TAGS:
-                dest = head
-            elif lead and isinstance(k, str) and not k.strip():
-                continue
-            else:
-                lead, dest = False, body
-            dest.kids.append(k)
-            if isinstance(k, El):
-                k.parent = dest
-        root.kids = [html]
+    old = next((k for k in root.kids if isinstance(k, El) and k.tag == "html"), None)
+    if old and any(isinstance(k, El) and k.tag == "frameset" for k in old.kids):
+        return root  # frameset pages: lxml and browsers disagree, keep as parsed
+    if old:  # also fix <html> without <body>, or with a <div> in head
+        kids = old.kids
+    else:
+        kids = root.kids
+    html = El("html", old.attrs if old else {}, root)
+    head, body = El("head", {}, html), El("body", {}, html)
+    html.kids = [head, body]
+    lead, seen_body = True, False
+    if old:  # content after </html> belongs in body too
+        kids = kids + root.kids[root.kids.index(old) + 1:]
+    for k in kids:
+        if isinstance(k, El) and k.tag in ("head", "body"):  # explicit head/body: adopt their children
+            dest = head if k.tag == "head" else body
+            dest.attrs = dest.attrs or k.attrs
+            lead = lead and k.tag == "head"
+            seen_body = seen_body or k.tag == "body"
+            for c in k.kids:
+                dest.kids.append(c)
+                if isinstance(c, El):
+                    c.parent = dest
+            continue
+        if lead and isinstance(k, El) and k.tag in HEAD_TAGS:
+            dest = head
+        elif lead and not isinstance(k, El) and (k is None or not k.strip()):
+            continue
+        else:
+            lead, dest = False, body
+        dest.kids.append(k)
+        if isinstance(k, El):
+            k.parent = dest
+    root.kids = [html]
     return root
 
 

@@ -187,6 +187,28 @@ class T(unittest.TestCase):
         os.unlink(f.name)
         self.assertIn("xpathify:", str(c.exception.code))
 
+    def test_head_body_repair(self):
+        for html, path in (("<html><head><title>T</title><body><p>x</p>", "/html/body/p"),
+                           ("<html><head><title>T</title></head><p>x</p>", "/html/body/p"),
+                           ("<html><head><title>T</title><div><p>x</p></div>", "/html/body/div/p"),
+                           ("<html><body><div><html><body><p>x</p></div></body></html>", "/html/body/div/p"),
+                           ("<html><body><div><div>a</body></html><p>x</p>", "/html/body/div/div/p"),
+                           ("<html><body></body></html><p>x</p>", "/html/body/p")):
+            self.assertIn(path + "\tx", run(html), html)
+
+    def test_react_ids_not_anchors(self):
+        self.assertTrue(xp.generated("_R_1nd_"))
+        self.assertTrue(xp.generated(":r5:"))
+
+    def test_charset_meta(self):
+        with tempfile.NamedTemporaryFile("wb", suffix=".html", delete=False) as f:
+            f.write(b"<meta charset=iso-8859-1><p>Cole\xe7\xe3o</p>")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            xp.main([f.name])
+        os.unlink(f.name)
+        self.assertIn("Cole\u00e7\u00e3o", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

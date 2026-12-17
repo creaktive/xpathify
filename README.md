@@ -72,11 +72,11 @@ Then `xpathify page.html --base URL`.
 
 The parser is the stdlib's `html.parser` plus the browser rules that matter most for paths: implied end tags, end tags that do not escape table cells, and `html/head/body` around fragments.
 It does not insert `tbody`, so a devtools path may have one extra.
-Where lxml disagrees with browsers, paths follow browsers (lxml puts `<img>` inside a preceding `<source>`, and moves a `<table>` out of an enclosing `<a>`; it also closes `<div/>` at once, while browsers keep it open, so every path after a `<div/>` differs in lxml).
+Where lxml disagrees with browsers, paths follow browsers (lxml puts `<img>` inside a preceding `<source>`, and moves a `<table>` out of an enclosing `<a>`; it also closes `<div/>` at once, while browsers keep it open, so every path after a `<div/>` differs in lxml; lxml also leaves content after `</body>` outside body, and `<link>`/`<meta>` after `</head>` in body).
 Gzipped files (curl without `--compressed`) are unpacked; other binary input is refused.
 Diff mode compares by path, so it gets noisy when positions shift between pages.
 
-Tested on ~950 pages (news portals, shops, docs, 2004-era blog dumps); 99.9% of the paths match in lxml, except on pages with a self-closed `<div/>` (97.5% over the whole set).
+Tested on ~950 pages (news portals, shops, docs, 2004-era blog dumps); 99.9% of the paths match in lxml, except on pages with a self-closed `<div/>` (about 99.3% over a larger set of 3,800 pages).
 
 ## Tests
 

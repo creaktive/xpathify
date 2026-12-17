@@ -32,5 +32,5 @@ Any code that prints or greps paths must go through `concrete()` or `pattern()`,
 ## Validating changes
 
 Judge parser/collapse changes on real saved pages, not only synthetic tests: compare row counts before and after, and check that concrete paths and `--records` selectors match in lxml (install lxml in a throwaway venv; it is not a project dependency).
-Known lxml disagreements are not bugs: `picture/source/img` nesting and `<table>` moved out of `<a>`, and non-void tags closed with `/>` (`<div/>`), which libxml2 closes and browsers keep open; one `<div/>` shifts every later path on that page.
+Known lxml disagreements are not bugs: `picture/source/img` nesting and `<table>` moved out of `<a>`, and non-void tags closed with `/>` (`<div/>`), which libxml2 closes and browsers keep open; one `<div/>` shifts every later path on that page. Also content after `</body>` (browsers move it into body) and `<link>`/`<meta>` after `</head>` (browsers move them into head).
 Browser devtools paths may have an extra `tbody`; lxml agrees with ours, so an lxml miss on a table path is a real bug.
