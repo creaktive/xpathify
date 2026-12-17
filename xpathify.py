@@ -61,7 +61,8 @@ P_CLOSERS = {"address", "article", "aside", "blockquote", "details", "div",
              "dl", "fieldset", "figure", "footer", "form", "h1", "h2", "h3",
              "h4", "h5", "h6", "header", "hr", "main", "menu", "nav", "ol",
              "p", "pre", "section", "table", "ul", "center", "dialog", "dir",
-             "figcaption", "hgroup", "search", "summary", "listing"}
+             "figcaption", "hgroup", "search", "summary", "listing",
+             "li", "dd", "dt", "xmp"}
 P_RULE = ({"p"}, {"button", "td", "th", "li", "div", "body", "html",
                   "blockquote", "section", "article", "dd", "dt", "form",
                   "table", "main", "nav", "header", "footer", "aside"})
@@ -124,7 +125,10 @@ class TreeBuilder(HTMLParser):
             self.stack.pop()  # browsers close <head> at the first body tag
         self._close_implied(tag)
         parent = self.stack[-1]
-        el = El(tag, {k: (v or "") for k, v in attrs}, parent)
+        d = {}
+        for k, v in attrs:
+            d.setdefault(k, v or "")  # browsers keep the first of repeated attributes
+        el = El(tag, d, parent)
         parent.kids.append(el)
         if tag not in VOID:
             self.stack.append(el)

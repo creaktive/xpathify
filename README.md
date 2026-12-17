@@ -20,6 +20,7 @@ pipx install git+https://github.com/creaktive/xpathify
 ```
 
 Or just grab `xpathify.py` and run it with Python 3.9 or newer.
+Prefer 3.14+: older patch releases of the stdlib parser (macOS's `/usr/bin/python3` is 3.9.6) handle unclosed comments, `<title>`, `<textarea>` and `<noframes>` unlike browsers, so some paths differ.
 
 ## Usage
 

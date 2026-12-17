@@ -263,6 +263,15 @@ class T(unittest.TestCase):
         self.assertNotIn("\x00", out)
         self.assertIn("value", out)
 
+    def test_li_closes_p(self):
+        self.assertIn("/html/body/li\ty", run("<p>x<li>y"))
+
+    def test_first_repeated_attr_wins(self):
+        self.assertIn("/html/body/a/@href\t/1", run('<a href="/1" href="/2">x</a>'))
+
+    def test_self_closing_svg(self):
+        self.assertIn("/html/body/p\tafter", run('<svg class="icon"/><p>after</p>'))
+
 
 if __name__ == "__main__":
     unittest.main()
