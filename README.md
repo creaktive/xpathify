@@ -81,7 +81,7 @@ Where lxml disagrees with browsers, paths follow browsers. lxml:
 Gzipped files (curl without `--compressed`) are unpacked; other binary input is refused.
 Diff mode compares by path, so it gets noisy when positions shift between pages.
 
-Tested on ~3,800 saved pages (news portals, shops, docs, 2004-era blog dumps); 99.25% of the paths match in lxml, and most misses are the disagreements above.
+Tested on ~3,800 saved pages (news portals, shops, docs, 2004-era blog dumps); 99.4% of the paths match in lxml, and most misses are the disagreements above.
 
 ## Tests
 
