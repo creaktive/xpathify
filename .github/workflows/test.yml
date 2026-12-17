@@ -2,10 +2,10 @@ name: test
 on: [push, pull_request]
 jobs:
   test:
-    runs-on: ubuntu-22.04  # last runner image with Python 3.8
+    runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.8", "3.x"]
+        python: ["3.9", "3.x"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "Flatten HTML into XPath-and-value lines, to find selectors and data before writing a scraper"
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 authors = [{ name = "Stanislaw Pusep" }]
 
 [project.urls]
