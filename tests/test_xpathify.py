@@ -192,7 +192,9 @@ class T(unittest.TestCase):
                            ("<html><head><title>T</title><div><p>x</p></div>", "/html/body/div/p"),
                            ("<html><body><div><html><body><p>x</p></div></body></html>", "/html/body/div/p"),
                            ("<html><body><div><div>a</body></html><p>x</p>", "/html/body/div/div/p"),
-                           ("<html><body></body></html><p>x</p>", "/html/body/p")):
+                           ("<html><body></body></html><p>x</p>", "/html/body/p"),
+                           ("<b>W</b><html><head><title>T</title></head><body><p>x</p></body></html>", "/html/body/p"),
+                           ("<b>x</b><html><body><p>y</p></body></html>", "/html/body/b")):
             self.assertIn(path + "\tx", run(html), html)
 
     def test_react_ids_not_anchors(self):
@@ -249,6 +251,12 @@ class T(unittest.TestCase):
     def test_records_rejects_two_inputs(self):
         with self.assertRaises(SystemExit):
             xp.main(["a.html", "b.html", "--records"])
+
+    def test_json_in_templated_record(self):
+        li = '<li id="story_%s"><script type="application/ld+json">{"n": 1}</script></li>'
+        out = run("<ul>" + "".join(li % i for i in ("ab", "cd", "ef")) + "</ul>")
+        self.assertNotIn("\x00", out)
+        self.assertIn("//li[@id='story_*']/script ::$.n", out)
 
 
 if __name__ == "__main__":

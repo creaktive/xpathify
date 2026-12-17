@@ -167,16 +167,15 @@ def parse(text):
     old = next((k for k in root.kids if isinstance(k, El) and k.tag == "html"), None)
     if old and any(isinstance(k, El) and k.tag == "frameset" for k in old.kids):
         return root  # frameset pages: lxml and browsers disagree, keep as parsed
-    if old:  # also fix <html> without <body>, or with a <div> in head
-        kids = old.kids
+    if old:  # also fix <html> without <body>, a <div> in head, content before <html> or after </html>
+        i = root.kids.index(old)
+        kids = root.kids[:i] + old.kids + root.kids[i + 1:]
     else:
         kids = root.kids
     html = El("html", old.attrs if old else {}, root)
     head, body = El("head", {}, html), El("body", {}, html)
     html.kids = [head, body]
     lead, seen_body = True, False
-    if old:  # content after </html> belongs in body too
-        kids = kids + root.kids[root.kids.index(old) + 1:]
     for k in kids:
         if isinstance(k, El) and k.tag in ("head", "body"):  # explicit head/body: adopt their children
             dest = head if k.tag == "head" else body
@@ -374,8 +373,8 @@ def rows(doc, base=None, attrs=True, scripts=True, head_assets=False, els=None):
             if scripts:
                 for label, data in script_json(el, "".join(alltext)):
                     for jp, v in flatten(data):
-                        # JSON \u001b escapes decode after fetch's cleanup
-                        yield CTRL.sub("", "%s%s%s" % (p, " ::" + label if label else " ::", jp)), CTRL.sub("", norm(str(v))), el
+                        # JSON \u001b escapes decode after fetch's cleanup; leave p alone, it may hold \x00/\x01 marks
+                        yield p + CTRL.sub("", " ::" + label + jp), CTRL.sub("", norm(str(v))), el
             return
         mixed = any(isinstance(k, El) for k in el.kids)
         for i, t in texts:
