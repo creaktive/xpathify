@@ -422,18 +422,23 @@ def tokens(path):
     return parts + [path[last:]]
 
 
-STAR_ATTR = re.compile(r"\[@([\w:.-]+)=(['\"])([^'\"*]*)\*[^'\"]*\2\]")
+STAR_ATTR = re.compile(r"\[@([\w:.-]+)=(['\"])([^'\"*]*)\*([^'\"]*)\2\]")
 
 
 def valid_xpath(pat):
     """Turn a record pattern into real XPath: [*] selects all, 'pre*' becomes starts-with."""
-    pat = pat.replace("[*]", "")
+    # drop [*] steps, but not inside quoted values like @name='qty[*]'
+    pat = "".join(t if i % 2 else t.replace("[*]", "") for i, t in enumerate(tokens(pat)))
     def attr(m):
-        if m.group(3):
-            return "[starts-with(@%s,'%s')]" % (m.group(1), m.group(3))
-        if m.group(0).endswith("=%s*%s]" % (m.group(2), m.group(2))):
-            return "[number(@{0})=number(@{0})]".format(m.group(1))  # all-digit ids, e.g. HN rows
-        return "[@%s]" % m.group(1)
+        a, pre, rest = m.group(1), m.group(3), m.group(4).split("*")
+        suf = rest.pop()
+        if not pre and not suf and not rest:
+            return "[number(@{0})=number(@{0})]".format(a)  # all-digit ids, e.g. HN rows
+        conds = ["starts-with(@%s,'%s')" % (a, pre)] if pre else []
+        conds += ["contains(@%s,'%s')" % (a, mid) for mid in rest if mid]
+        if suf:  # XPath 1.0 has no ends-with
+            conds.append("substring(@%s,string-length(@%s)-%d)='%s'" % (a, a, len(suf) - 1, suf))
+        return "[%s]" % (" and ".join(conds) or "@" + a)
     return STAR_ATTR.sub(attr, pat)
 
 
@@ -485,10 +490,7 @@ def collapse(rs, samples=3, els=None):
         nsites = len(toks[0]) // 2
         distinct = [len({concrete(t[2 * j + 1]) for t in toks}) for j in range(nsites)]
         varying = [j for j in range(nsites) if distinct[j] > 1]
-        if not varying:  # same path repeated (e.g. diff-merged rows)
-            r = None
-        else:
-            r = max(varying, key=lambda j: (distinct[j], -j))
+        r = max(varying, key=lambda j: (distinct[j], -j), default=None)  # None: same path repeated
         subs = OrderedDict()
         for (p, v, idx), t in zip(items, toks):
             key = []
@@ -602,7 +604,13 @@ def main(argv=None):
         except (OSError, EOFError, ValueError) as e:  # also truncated gzip, malformed URL
             sys.exit("xpathify: %s: %s" % (src, e))
         sizes.append(len(text.encode()))
-        doc = Doc(parse(text), shrink=not a.full, strict=a.strict)
+        try:
+            doc = Doc(parse(text), shrink=not a.full, strict=a.strict)
+            return doc_rows_of(doc, base)
+        except RecursionError:
+            sys.exit("xpathify: %s: too deeply nested" % src)
+
+    def doc_rows_of(doc, base):
         base = a.base or base
         tag = next((e for e in iter_elements(doc.root) if e.tag == "base" and e.attrs.get("href")), None)
         if base and tag:  # browsers resolve against <base href> first

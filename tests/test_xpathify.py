@@ -209,6 +209,18 @@ class T(unittest.TestCase):
         os.unlink(f.name)
         self.assertIn("Cole\u00e7\u00e3o", out.getvalue())
 
+    def test_valid_xpath_quotes_and_suffix(self):
+        self.assertEqual(xp.valid_xpath("//form/input[@name='qty[*]']"),
+                         "//form/input[starts-with(@name,'qty[') and substring(@name,string-length(@name)-0)=']']")
+        self.assertEqual(xp.valid_xpath("/html/body/div[*]"), "/html/body/div")
+        self.assertEqual(xp.valid_xpath("//div[@id='item-*-title']"),
+                         "//div[starts-with(@id,'item-') and substring(@id,string-length(@id)-5)='-title']")
+
+    def test_deep_nesting_message(self):
+        with self.assertRaises(SystemExit) as c:
+            run("<div>" * 5000)
+        self.assertIn("too deeply nested", str(c.exception.code))
+
 
 if __name__ == "__main__":
     unittest.main()
