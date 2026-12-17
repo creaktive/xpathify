@@ -48,7 +48,7 @@ Portal-sized pages still produce a few hundred KB of rows, so narrow down with `
 - **`--records`** prints one valid XPath per record type, then field paths relative to it.
   Fields are anchored on a class unique inside every record when there is one, else they are positional.
   A selector can match a few rows without data, so skip records missing a required field.
-- **Attributes get their own rows** (`@href`, `@src`, `@alt`, `@datetime`, `data-*`…), made absolute with `--base` or a URL input.
+- **Attributes get their own rows** (`@href`, `@src`, `@alt`, `@datetime`, `data-*`…), made absolute with `--base`, a URL input, or an absolute `<base href>` in the page.
   Noise is dropped: `srcset`, `data:` URIs, `true`/`false` flags, tracking and consent hooks (`data-tracking-*`, `data-metrics-ga4`, `data-optanon*`, Wikipedia's `data-mw`…), plus stylesheet/icon/preload `<link>`s and `<script>` attributes unless `--head-assets`.
 - **Embedded JSON is flattened**: `ld+json`, `application/json`, `__NEXT_DATA__`, `window.__X__ = {...}`.
   Check these rows first; they are often cleaner than the markup.

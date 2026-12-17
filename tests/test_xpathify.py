@@ -3,10 +3,12 @@ import gzip
 import importlib.util
 import io
 import os
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 
+sys.dont_write_bytecode = True  # a stale .pyc with the same mtime and size would shadow edits
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location(
     "xpathify", os.path.join(HERE, "..", "xpathify.py"))
@@ -271,6 +273,10 @@ class T(unittest.TestCase):
 
     def test_self_closing_svg(self):
         self.assertIn("/html/body/p\tafter", run('<svg class="icon"/><p>after</p>'))
+
+    def test_absolute_base_href_without_base_flag(self):
+        out = run('<html><head><base href="http://h/stas/"></head><body><a href="blog">x</a></body></html>')
+        self.assertIn("http://h/stas/blog", out)
 
 
 if __name__ == "__main__":

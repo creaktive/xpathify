@@ -628,8 +628,8 @@ def main(argv=None):
     def doc_rows_of(doc, base):
         base = a.base or base
         tag = next((e for e in iter_elements(doc.root) if e.tag == "base" and e.attrs.get("href")), None)
-        if base and tag:  # browsers resolve against <base href> first
-            base = urljoin(base, tag.attrs["href"])
+        if tag and (base or "://" in tag.attrs["href"]):  # browsers resolve against <base href> first
+            base = urljoin(base or "", tag.attrs["href"])
         rs = rows(doc, base, not a.no_attrs, not a.no_scripts, a.head_assets, els)
         return [(p if keep_marks else concrete(p), v) for p, v in rs]
 
