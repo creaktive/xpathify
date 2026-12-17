@@ -16,7 +16,8 @@ spec.loader.exec_module(xp)
 
 def run(html, *args, gz=False):
     with tempfile.NamedTemporaryFile("wb", suffix=".html", delete=False) as f:
-        f.write(gzip.compress(html.encode()) if gz else html.encode())
+        raw = html if isinstance(html, bytes) else html.encode()
+        f.write(gzip.compress(raw) if gz else raw)
     out = io.StringIO()
     try:
         with redirect_stdout(out):
@@ -31,11 +32,8 @@ class T(unittest.TestCase):
         self.assertIn("/html/body/p\thello", run("<html><body><p>hello</p></body></html>", gz=True))
 
     def test_binary_input_rejected(self):
-        with tempfile.NamedTemporaryFile("wb", delete=False) as f:
-            f.write(b"\x00\x01binary")
         with self.assertRaises(SystemExit):
-            xp.main([f.name])
-        os.unlink(f.name)
+            run(b"\x00\x01binary")
 
     def test_non_numeric_record_ids_collapse(self):
         items = "".join('<li id="story_%s"><a href="/s/%s">T %s</a></li>' % (i, i, i)
@@ -181,12 +179,12 @@ class T(unittest.TestCase):
         self.assertIn("/html/body/p\tx", out)
 
     def test_truncated_gzip_message(self):
-        with tempfile.NamedTemporaryFile("wb", delete=False) as f:
-            f.write(gzip.compress(b"<p>hello</p>" * 100)[:30])
-        with self.assertRaises(SystemExit) as c:
-            xp.main([f.name])
-        os.unlink(f.name)
-        self.assertIn("xpathify:", str(c.exception.code))
+        packed = gzip.compress(b"<p>hello</p>" * 100)
+        damaged = packed[:20] + bytes(b ^ 0xff for b in packed[20:40]) + packed[40:]  # zlib.error
+        for raw in (packed[:30], damaged):
+            with self.assertRaises(SystemExit) as c:
+                run(raw)
+            self.assertIn("xpathify:", str(c.exception.code))
 
     def test_head_body_repair(self):
         for html, path in (("<html><head><title>T</title><body><p>x</p>", "/html/body/p"),
@@ -202,13 +200,12 @@ class T(unittest.TestCase):
         self.assertTrue(xp.generated(":r5:"))
 
     def test_charset_meta(self):
-        with tempfile.NamedTemporaryFile("wb", suffix=".html", delete=False) as f:
-            f.write(b"<meta charset=iso-8859-1><p>Cole\xe7\xe3o</p>")
-        out = io.StringIO()
-        with redirect_stdout(out):
-            xp.main([f.name])
-        os.unlink(f.name)
-        self.assertIn("Cole\u00e7\u00e3o", out.getvalue())
+        self.assertIn("Cole\u00e7\u00e3o", run(b"<meta charset=iso-8859-1><p>Cole\xe7\xe3o</p>"))
+
+    def test_bom_wins(self):
+        out = run(b"\xef\xbb\xbf<meta charset=iso-8859-1><title>T</title><p>Caf\xc3\xa9</p>")
+        self.assertIn("/html/head/title\tT", out)
+        self.assertIn("Caf\u00e9", out)
 
     def test_valid_xpath_quotes_and_suffix(self):
         self.assertEqual(xp.valid_xpath("//form/input[@name='qty[*]']"),
@@ -230,15 +227,24 @@ class T(unittest.TestCase):
         self.assertEqual([f["path"] for r in recs for f in r["fields"]], ["./div[1]"])
 
     def test_latin1_label_is_cp1252(self):
-        with tempfile.NamedTemporaryFile("wb", suffix=".html", delete=False) as f:
-            f.write(b"<meta charset=iso-8859-1><p>\x93Queen\x94 \x96 \x1b]0;PWN\x07x</p>")
-        out = io.StringIO()
-        with redirect_stdout(out):
-            xp.main([f.name])
-        os.unlink(f.name)
-        self.assertIn("\u201cQueen\u201d \u2013", out.getvalue())
-        self.assertNotIn("\x1b", out.getvalue())
-        self.assertNotIn("\x07", out.getvalue())
+        out = run(b"<meta charset=iso-8859-1><p>\x93Queen\x94 \x96 \x1b]0;PWN\x07x</p>"
+                  b'<script type="application/ld+json">{"n": "\\u001b]0;PWN\\u0007x"}</script>')
+        self.assertIn("\u201cQueen\u201d \u2013", out)
+        self.assertIn("::$.n\t]0;PWNx", out)
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\x07", out)
+
+    def test_records_newline_class(self):
+        li = '<li><span class="who\n big">%s</span><b>x</b></li>'
+        out = run("<ul>" + "".join(li % n for n in ("ann", "bob", "cy")) + "</ul>", "--records")
+        for line in out.splitlines():
+            self.assertIn("\t", line)
+
+    def test_quote_in_id_prefix(self):
+        items = "".join('<li id="it\'s_%s"><a href="/%s">x</a></li>' % (i, i) for i in ("ab", "cd", "ef"))
+        out = run("<ul>" + items + "</ul>", "--no-collapse")
+        self.assertNotIn("*", out)
+        self.assertNotIn("'s_ab's", out)
 
     def test_records_rejects_two_inputs(self):
         with self.assertRaises(SystemExit):

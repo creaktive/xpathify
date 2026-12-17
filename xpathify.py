@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import zlib
 from collections import Counter, OrderedDict
 from html.parser import HTMLParser
 from urllib.parse import urljoin
@@ -255,7 +256,7 @@ class Doc:
                 while not v.startswith(pre):
                     pre = pre[:-1]
             pre = pre[:max(pre.rfind(c) for c in "-_:./") + 1]
-            if not pre or generated(pre.rstrip("-_:./")):
+            if not pre or "'" in pre or '"' in pre or generated(pre.rstrip("-_:./")):
                 continue
             for e in els:
                 e.tmpl = (a, pre + "*")
@@ -373,7 +374,8 @@ def rows(doc, base=None, attrs=True, scripts=True, head_assets=False, els=None):
             if scripts:
                 for label, data in script_json(el, "".join(alltext)):
                     for jp, v in flatten(data):
-                        yield "%s%s%s" % (p, " ::" + label if label else " ::", jp), norm(str(v)), el
+                        # JSON \u001b escapes decode after fetch's cleanup
+                        yield CTRL.sub("", "%s%s%s" % (p, " ::" + label if label else " ::", jp)), CTRL.sub("", norm(str(v))), el
             return
         mixed = any(isinstance(k, El) for k in el.kids)
         for i, t in texts:
@@ -460,7 +462,7 @@ def local_field(rel, sub_els):
     for d in range(len(steps), 0, -1):  # anchor nearest the field first
         cls = chains[0][d].attrs.get("class")
         tag = chains[0][d].tag
-        if not cls or generated(cls) or not xq(cls):
+        if not cls or generated(cls) or not xq(cls) or re.search(r"[\t\r\n]", cls):
             continue
         ok = True
         for ch in chains:
@@ -540,6 +542,8 @@ def fetch(src, encoding=None):
         raw = gzip.decompress(raw)
     if b"\x00" in raw[:4096] or (raw and b"<" not in raw[:65536]):
         sys.exit("xpathify: %s does not look like HTML (compressed or binary?)" % src)
+    if raw[:3] == b"\xef\xbb\xbf":  # browsers trust a BOM over any label
+        encoding = "utf-8-sig"
     if not encoding:
         m = re.search(rb"""charset=["']?([\w-]+)""", raw[:4096], re.I)
         encoding = m.group(1).decode() if m else "utf-8"
@@ -549,7 +553,10 @@ def fetch(src, encoding=None):
         text = raw.decode(encoding, errors="replace")
     except LookupError:
         text = raw.decode("utf-8", errors="replace")
-    return re.sub("[\x01-\x08\x0b\x0e-\x1f\x7f-\x9f]", "", text), base  # no terminal escapes in output
+    return CTRL.sub("", text), base
+
+
+CTRL = re.compile("[\x01-\x08\x0b\x0e-\x1f\x7f-\x9f]")  # no terminal escapes in output
 
 
 def trunc(v, n):
@@ -606,7 +613,7 @@ def main(argv=None):
     def doc_rows(src):
         try:
             text, base = fetch(src, a.encoding)
-        except (OSError, EOFError, ValueError) as e:  # also truncated gzip, malformed URL
+        except (OSError, EOFError, ValueError, zlib.error) as e:  # also damaged gzip, malformed URL
             sys.exit("xpathify: %s: %s" % (src, e))
         sizes.append(len(text.encode()))
         try:
